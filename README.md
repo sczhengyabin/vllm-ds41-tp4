@@ -2,7 +2,7 @@
 
 针对 **4 张 A100 PCIe 80 GB、两对 NV4 直连** 的 DeepSeek V4.1 Flash 单用户推理优化。基于 [canoziia/vllm-sm80](https://github.com/canoziia/vllm-sm80)，保留 TP4、DSpark 自适应验证、Engram CPU 卸载和 LMCache。默认思考模式下，同机对话与代码生成从 **232.90 提升到 273.52 token/s（+17.44%）**。
 
-[镜像与版本](https://github.com/sczhengyabin/vllm-ds41-tp4/pkgs/container/vllm-ds41-tp4) · [同配置 Compose](models/deepseek-v4.1-flash/tp4-n/compose.yml) · [源码、测试和构建](models/deepseek-v4.1-flash/tp4-n/) · [原项目说明](README.upstream.md)
+[镜像与版本](https://github.com/sczhengyabin/vllm-ds41-tp4/pkgs/container/vllm-ds41-tp4) · [LMCache 联合部署](#vllm-与-lmcache-联合部署) · [同配置 Compose](models/deepseek-v4.1-flash/tp4-n/compose.yml) · [源码、测试和构建](models/deepseek-v4.1-flash/tp4-n/) · [原项目说明](README.upstream.md)
 
 ## 配置区别
 
@@ -42,7 +42,7 @@ export GPU_ORDER=0,3,1,2
 export VLLM_API_KEY="$(openssl rand -hex 32)"
 test -f "$MODEL_ROOT/deepseek-ai/DeepSeek-V4.1-Flash-1214/config.json" && \
   docker compose config --quiet && docker compose pull && docker compose up -d
-docker compose logs -f vllm
+docker compose logs -f lmcache vllm
 ```
 
 示例默认只监听本机 8000 端口。请妥善保存密钥，后续执行 Compose 命令时沿用相同环境变量。服务就绪后用以下命令检查模型列表。模型别名为 `deepseek`。
@@ -50,6 +50,57 @@ docker compose logs -f vllm
 ```bash
 curl -fsS -H "Authorization: Bearer $VLLM_API_KEY" http://127.0.0.1:8000/v1/models
 ```
+
+## vLLM 与 LMCache 联合部署
+
+推荐使用上面的 [N1 Compose](models/deepseek-v4.1-flash/tp4-n/compose.yml)。一次 `docker compose up -d` 会启动两个容器，等 LMCache 健康检查通过后再启动 vLLM。已有这套服务的机器可以直接跳到下面的连接检查。
+
+| 服务 | 镜像 | 用途 |
+| --- | --- | --- |
+| `vllm` | `ghcr.io/sczhengyabin/vllm-ds41-tp4:n1` | 对外提供 8000 端口，运行 TP4 和 DSpark，内含 LMCache 连接器 |
+| `lmcache` | `ghcr.io/canoziia/vllm-sm80/lmcache-server`，Compose 固定到已验证的 SHA-256 摘要 | 独立管理主机内存和磁盘上的 KV 缓存，供相同前缀复用 |
+
+LMCache 主要减少多轮对话、长文档和代码问答中相同前缀的重复预填充。前后两组性能测试都启用了 LMCache，首页的 17.44% 是算子和通信等改动的综合收益。
+
+### 两个容器怎样配合
+
+```text
+客户端 → vllm:8000 → GPU 前缀缓存
+                       ↕ LMCacheMPConnector
+                 lmcache:5556 → L1 主机内存 ↔ L2 本地磁盘
+```
+
+- 两个服务在同一台主机、同一 Compose 网络内，均使用 `ipc: host` 和 `pid: host`。vLLM 通过服务名访问 `lmcache:5556`。容器里的 `127.0.0.1` 只指向该容器自身。
+- vLLM 启用 `--enable-prefix-caching`，`--prefix-cache-retention-interval=1024` 与服务端的 `--chunk-size=1024` 对齐。连接器角色为 `kv_both`，可存入和取回 KV。两端传输模式均为 `engine_driven`。
+- L1 用 `--l1-size-gb=8` 分配 8 GiB 主机内存。L2 使用 `fs_native`，宿主机 `./cache/lmcache` 挂到容器 `/lmcache-l2`。默认上限 500 GB，按磁盘空间调整 `--l2-adapter` 中的 `max_capacity_gb`。建议用本地 NVMe，启动前创建可写目录。
+- L2 设置了 `adopt_existing=true`。同一配置重启时保留该目录。切换模型或不兼容的缓存布局时换用独立目录。缓存可能包含请求内容，请限制目录访问权限。
+
+### 已有同机 LMCache 时
+
+保留已有服务和缓存目录，确保它与 vLLM 共用 Docker 网络，服务名或网络别名为 `lmcache`。在已有 vLLM 的 `command` 列表里核对以下三项，已存在的参数直接替换，避免重复。
+
+```yaml
+- --enable-prefix-caching
+- --prefix-cache-retention-interval=1024
+- '--kv-transfer-config={"kv_connector":"LMCacheMPConnector","kv_connector_module_path":"lmcache.integration.vllm.lmcache_mp_connector","kv_role":"kv_both","kv_connector_extra_config":{"lmcache.mp.host":"lmcache","lmcache.mp.port":5556,"lmcache.mp.mp_transfer_mode":"engine_driven"}}'
+```
+
+若现有服务名不同，修改 `lmcache.mp.host`。若服务由另一个 Compose 项目管理，需要将 vLLM 加入现有服务所在的外部网络，移除示例里的 `lmcache` 服务和对应的 `depends_on`，先确认已有服务健康。不要同时启动两个同名共享内存池或让两个进程写同一个 L2 目录。
+
+### 检查连接和实际命中
+
+以下命令在 N1 的 `compose.yml` 所在目录执行，沿用启动时的环境变量。5556 和 18556 均不需要映射到宿主机。状态接口只在 LMCache 容器内监听。
+
+```bash
+docker compose ps
+docker compose exec -T lmcache curl -fsS http://127.0.0.1:18556/status
+docker compose exec -T vllm python3 -c 'import socket; socket.create_connection(("lmcache", 5556), 3).close(); print("LMCache TCP OK")'
+docker compose logs --tail 300 vllm | grep -iE 'LMCache|External prefix cache hit rate'
+```
+
+1. 两个服务应为 `healthy`。状态返回的 `is_healthy` 应为 `true`、`chunk_size` 为 1024，`storage_manager.l2_adapters` 中应有健康的磁盘适配器。
+2. 若 TCP 检查失败，先核对两个容器的网络、服务名和 5556 端口。若 L2 异常，检查挂载目录权限及剩余空间。
+3. 使用有相同长前缀的多个请求观察日志，公共前缀至少覆盖一个完整的 1024 token 分块。普通 `Prefix cache hit rate` 可能来自 GPU 本地缓存。查看 `External prefix cache hit rate` 判断外部缓存是否命中。若 GPU 已命中全部可复用前缀，外部命中率可以为零。
 
 ## 改动与收益
 

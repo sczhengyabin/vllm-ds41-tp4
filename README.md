@@ -1,8 +1,8 @@
 # vllm-ds41-tp4
 
-针对 **4 张 A100 PCIe 80 GB、两对 NV4 直连** 的 DeepSeek V4.1 Flash 单用户推理优化。基于 [canoziia/vllm-sm80](https://github.com/canoziia/vllm-sm80)，保留 TP4、DSpark 自适应验证、Engram CPU 卸载和 LMCache。默认思考模式下，同机对话与代码生成从 **232.90 提升到 273.52 token/s（+17.44%）**。
+针对 **4 张由 CMP 170HX 改装的 A100 PCIe 80 GB、两对 NV4 直连** 的 DeepSeek V4.1 Flash 单用户推理优化。基于 [canoziia/vllm-sm80](https://github.com/canoziia/vllm-sm80)，保留 TP4、DSpark 自适应验证、Engram CPU 卸载和 LMCache。每卡 200 W、默认思考模式下，同机对话与代码生成从 **232.90 提升到 273.52 token/s（+17.44%）**。
 
-[镜像与版本](https://github.com/sczhengyabin/vllm-ds41-tp4/pkgs/container/vllm-ds41-tp4) · [LMCache 联合部署](#vllm-与-lmcache-联合部署) · [同配置 Compose](models/deepseek-v4.1-flash/tp4-n/compose.yml) · [源码、测试和构建](models/deepseek-v4.1-flash/tp4-n/) · [原项目说明](README.upstream.md)
+[250 W 标准基准](#每卡-250-w-标准基准) · [镜像与版本](https://github.com/sczhengyabin/vllm-ds41-tp4/pkgs/container/vllm-ds41-tp4) · [LMCache 联合部署](#vllm-与-lmcache-联合部署) · [同配置 Compose](models/deepseek-v4.1-flash/tp4-n/compose.yml) · [源码、测试和构建](models/deepseek-v4.1-flash/tp4-n/) · [原项目说明](README.upstream.md)
 
 ## 配置区别
 
@@ -13,13 +13,20 @@
 | 卡间连接 | GPU 间通过 PCIe P2P 通信 | GPU 0 ↔ 3、1 ↔ 2 各一条 NV4 通路，跨组走 PCIe |
 | 卡序 | 不依赖 NVLink 配对 | 按 PCI 总线顺序编号，示例为 0,3,1,2 |
 | 模型 | [上游基准](models/deepseek-v4.1-flash/docs/BENCHMARKS.md)使用 Flash-1017 | Flash-1214，原始权重，1,048,576 上下文 |
-| 目标 | 覆盖多种并行方式和负载 | 单机 TP4、单用户对话和代码、每卡 200 W |
+| 目标 | 覆盖多种并行方式和负载 | 单机 TP4，优化对照每卡 200 W，标准基准每卡 250 W |
 
-```text
-逻辑 rank     0  === NV4 ===  1       2  === NV4 ===  3
-物理 GPU      0               3       1               2
-                 第一组      <-- PCIe -->      第二组
-```
+### 实测硬件与卡序
+
+本机四张卡均由 NVIDIA CMP 170HX 改装而来，驱动识别为 NVIDIA A100 80GB PCIe，每张显存 81,920 MiB。按 PCI 总线顺序读取的 SM（流式多处理器）数量如下，四卡合计 **482 个 SM**。
+
+| 物理 GPU | PCI 总线地址 | SM 数量 | NV4 直连对象 | TP4 逻辑 rank |
+| ---: | --- | ---: | --- | ---: |
+| 0 | `01:00.0` | 112 | GPU 3 | 0 |
+| 1 | `41:00.0` | 122 | GPU 2 | 2 |
+| 2 | `81:00.0` | 122 | GPU 1 | 3 |
+| 3 | `C6:00.0` | 126 | GPU 0 | 1 |
+
+设置 `GPU_ORDER=0,3,1,2` 后，进程内 rank 0 至 3 对应的 SM 数量依次为 **112、126、122、122**。组内走 NV4，跨组走 PCIe。
 
 先用 `nvidia-smi topo -m` 和 `nvidia-smi --query-gpu=index,pci.bus_id --format=csv` 核实连接。保证进程看到的第 1、2 张卡配成一对，第 3、4 张配成另一对，并支持跨组 P2P。卡号不同请调整 GPU_ORDER。纯 PCIe、四桥环形和五桥链式未在本版本验证。
 
@@ -102,7 +109,7 @@ docker compose logs --tail 300 vllm | grep -iE 'LMCache|External prefix cache hi
 2. 若 TCP 检查失败，先核对两个容器的网络、服务名和 5556 端口。若 L2 异常，检查挂载目录权限及剩余空间。
 3. 使用有相同长前缀的多个请求观察日志，公共前缀至少覆盖一个完整的 1024 token 分块。普通 `Prefix cache hit rate` 可能来自 GPU 本地缓存。查看 `External prefix cache hit rate` 判断外部缓存是否命中。若 GPU 已命中全部可复用前缀，外部命中率可以为零。
 
-## 改动与收益
+## 每卡 200 W 的改动与收益
 
 | 环节 | N1 的改动 |
 | --- | --- |
@@ -119,3 +126,43 @@ docker compose logs --tail 300 vllm | grep -iE 'LMCache|External prefix cache hi
 | 综合 | 232.90 | 273.52 | +17.44% |
 
 单位为生成 token/s，计入思考 token。对照前后均用两对 NV4 和相同的 DSpark 策略，最多 5 个草稿 token。18 对短请求的输出和验证轮数一致，每轮验证从 9.364 ms 降至 7.975 ms。首包从 99.8 ms 增至 102.7 ms，计入首包后全程提速 16.36%。测试使用 N1 挂载版，发布镜像收录相同的 35 个文件。百分比仅反映同机软件优化，不能用来推算加装桥的收益或与原作者的不同测试直接比较。
+
+## 每卡 250 W 标准基准
+
+四卡 TP4，每张 GPU 的功耗上限设为 **250 W**。以下数据来自本机运行 [run-standard-benchmark.sh](scripts/run-standard-benchmark.sh) 的结果。与上面的 200 W 对照相比，测试负载和统计方式也有变化，两组数字不能直接用来计算提高功耗带来的加速。
+
+### 冷预填充（Cold Prefill）
+
+单请求 `c=1`，`cached_tokens=0`。Prompt Tokens 为实际输入长度，TTFT 为首个 token 到达时间。吞吐按输入 token 数除以未舍入的 TTFT 计算。
+
+| Prompt Tokens | TTFT (s) | Prefill (tok/s) |
+| ---: | ---: | ---: |
+| 53,669 | 3.902 | **13755.3** |
+| 107,334 | 7.897 | **13592.1** |
+| 214,719 | 16.582 | **12949.2** |
+| 429,644 | 36.461 | **11783.6** |
+| 859,272 | 86.058 | **9984.8** |
+
+### 解码吞吐与单步延迟（Decode Throughput & Step Latency）
+
+每格依次为 **满并发总吞吐（tok/s）**、单步延迟（ms）和平均每步输出 token 数（acc）。`full_batch_tok_s` 只统计所有请求同时处于生成阶段的时间窗口，不含首包等待和部分请求结束后的尾段。多并发下的数值为所有请求合计。
+
+| 并发数 `c` | `prose` | `code` | `counting` |
+| ---: | ---: | ---: | ---: |
+| **1** | **318.7** (`7.05 ms`, acc 2.24) | **710.5** (`8.22 ms`, acc 5.73) | **797.5** (`7.45 ms`, acc 5.88) |
+| **2** | **472.7** (`8.44 ms`, acc 2.00) | **969.4** (`11.96 ms`, acc 5.62) | **1150.1** (`10.38 ms`, acc 5.88) |
+| **4** | **730.3** (`11.45 ms`, acc 2.09) | **1565.7** (`14.89 ms`, acc 5.70) | **1866.2** (`12.83 ms`, acc 5.88) |
+| **8** | **1172.7** (`13.58 ms`, acc 1.99) | **2346.0** (`19.43 ms`, acc 5.55) | **2904.8** (`16.51 ms`, acc 5.88) |
+| **16** | **1538.6** (`17.58 ms`, acc 1.69) | **3317.8** (`26.42 ms`, acc 5.40) | **3750.2** (`25.11 ms`, acc 5.81) |
+| **32** | **2143.8** (`25.22 ms`, acc 1.69) | **4265.2** (`41.31 ms`, acc 5.45) | **4703.1** (`40.55 ms`, acc 5.82) |
+
+[计时脚本](scripts/benchmark-vllm.mjs) 用流式事件估算步数。`step_ms` 取满并发窗口内每个请求的平均步频倒数，`acc` 则先用每个请求的总输出 token 数除以流式事件数，再对请求取平均。单并发下，代码任务每步平均输出 5.73 个 token，散文为 2.24 个，因此代码即使单步稍慢，生成吞吐也更高。
+
+### 运行同一脚本
+
+服务就绪后，在仓库根目录执行。沿用部署时的 `VLLM_API_KEY`，确保没有其他请求干扰。脚本不会修改功耗上限。
+
+```bash
+nvidia-smi --query-gpu=index,power.limit --format=csv
+VLLM_BASE_URL=http://127.0.0.1:8000 bash scripts/run-standard-benchmark.sh
+```

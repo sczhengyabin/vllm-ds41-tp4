@@ -41,6 +41,7 @@ env:
 
 jobs:
   validate:
+    if: github.repository == 'canoziia/vllm-sm80'
     name: Validate vLLM branch and manifests
     runs-on: ubuntu-latest
     outputs:

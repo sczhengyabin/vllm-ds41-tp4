@@ -1,0 +1,153 @@
+{
+  "release": "ds41-tp4-20261220-n1",
+  "image": "sha256:048c1bfe5d8264a5c85e94e5b5699dff498290ca4803154804c2a58cfc65e714",
+  "env": {
+    "VLLM_DSV41_AMPERE_AG_MAX_BYTES": "524288",
+    "VLLM_DSV41_AMPERE_COLUMN_GATHER_MAX_ROW_BYTES": "64640",
+    "VLLM_DSV41_AMPERE_AG_MAX_ROWS": "8",
+    "VLLM_DSV41_NV4_AG_TILES": "2",
+    "VLLM_DSV41_NV4_AG_RAW": "1"
+  },
+  "files": {
+    "models/deepseek_v41/nvidia/specialized_decode/ampere/all_reduce.py": {
+      "source": "vllm/models/deepseek_v41/nvidia/specialized_decode/ampere/all_reduce.py",
+      "sha256": "d5774db335d0c16a348135aa6e7198545e6ea2806ba7d4e6d57e038678ded69a"
+    },
+    "models/deepseek_v41/nvidia/specialized_decode/ampere/all_gather.py": {
+      "source": "vllm/models/deepseek_v41/nvidia/specialized_decode/ampere/all_gather.py",
+      "sha256": "8fd67bdf7c6c04f442b11e0604942d81085f10b41a4e9cc5d9da6aa83d7668a4"
+    },
+    "_dsv41_r2_C.abi3.so": {
+      "source": ".build/r2N/_dsv41_r2_C.abi3.so",
+      "sha256": "61e38bb70218cb61ed52a4db8096c1194963b411895059de2000ba38032efe45"
+    },
+    "models/deepseek_v41/nvidia/specialized_decode/ampere/attention.py": {
+      "source": "vllm/models/deepseek_v41/nvidia/specialized_decode/ampere/attention.py",
+      "sha256": "490ef8186fe66df44c5567de32431cbd5c6f4391e95cdfb6365797d6d396c92e"
+    },
+    "_dsv41_dense_mxfp8.so": {
+      "source": ".build/fixedF/_dsv41_dense_mxfp8.so",
+      "sha256": "e1d1f7a5e209c12aa30d2238d03cb0fcb7c4276c3100d92d80f1094f025a68c2"
+    },
+    "_dsv4_moe_C.abi3.so": {
+      "source": ".build/moeF/_dsv4_moe_C.abi3.so",
+      "sha256": "6c6ad7603db075f0bdc225ad9639bd43e12b81de6680358b72a90957729792f6"
+    },
+    "models/deepseek_v41/nvidia/specialized_decode/ampere/sparse_mla.py": {
+      "source": "vllm/models/deepseek_v41/nvidia/specialized_decode/ampere/sparse_mla.py",
+      "sha256": "d4f59fb0cc2e9fb0966fadcb77131234d85c3f89ccb4a8d513a088055422572b"
+    },
+    "models/deepseek_v41/nvidia/specialized_decode/ampere/indexer.py": {
+      "source": "vllm/models/deepseek_v41/nvidia/specialized_decode/ampere/indexer.py",
+      "sha256": "1f58b72b9834a1988865d6890c6666898f4f6c67833e59f204eca2cb7bda825f"
+    },
+    "models/deepseek_v41/nvidia/specialized_decode/ampere/mqa_logits.py": {
+      "source": "vllm/models/deepseek_v41/nvidia/specialized_decode/ampere/mqa_logits.py",
+      "sha256": "30fbacb7b7ec9f25fdccd86b0bed063fad72427e4d883283dc74eeff7c2a297b"
+    },
+    "models/deepseek_v41/nvidia/specialized_decode/ampere/topk.py": {
+      "source": "vllm/models/deepseek_v41/nvidia/specialized_decode/ampere/topk.py",
+      "sha256": "1f565994bc4c080d8f58d5b52078cd1c180d4ac53487be5759c828f50c6df206"
+    },
+    "models/deepseek_v41/nvidia/specialized_decode/ampere/pick2.so": {
+      "source": ".build/pick2.so",
+      "sha256": "0f907ce337d53e054319a5ce92f4cf6ef3f9350d1ec8118cd510db72e39c55a4"
+    },
+    "v1/worker/gpu/cudagraph_utils.py": {
+      "source": "vllm/v1/worker/gpu/cudagraph_utils.py",
+      "sha256": "020df3b7afa185ec561c40048ac6a28273855b3919b4ba072132a5a0aafc9517"
+    },
+    "v1/worker/gpu/model_runner.py": {
+      "source": "vllm/v1/worker/gpu/model_runner.py",
+      "sha256": "a8c5ae205a5268454d80c88f98dce90543b23624c3cd59693f50cab649588cd1"
+    },
+    "models/deepseek_v41/attention.py": {
+      "source": "vllm/models/deepseek_v41/attention.py",
+      "sha256": "585ef702cf992ca8099a7f9c432b559361184736fecd3cf50512441f5077aca8"
+    },
+    "tp4_near.py": {
+      "source": "vllm/tp4_near.py",
+      "sha256": "9b2db28a7345ab8afee265670c02d91c96bee09b5509467f39a8b53722b2e768"
+    },
+    "_tp4_qkv_norm.so": {
+      "source": ".build/near2.so",
+      "sha256": "babd66a056e93113de55b2eb2a3729b8417103fbdbd6671e172e6ff1e631d9bb"
+    },
+    "models/deepseek_v41/nvidia/specialized_decode/ampere/warpidx5.so": {
+      "source": ".build/warpidx5.so",
+      "sha256": "ef4ba80ad2104a3696d9cc97fd201ca5372c33b54c96fdc2e616d06fb74f4dae"
+    },
+    "_tp4_packed_moe.so": {
+      "source": ".build/bmoe4/_dsv4_moe_C.abi3.so",
+      "sha256": "03f371af40871272378eaf0f74aee737b6279a0d24cfc8f5d811a2e8a104d513"
+    },
+    "_tp4_marlin_mxfp4.so": {
+      "source": ".build/marl3/marlin_mxfp4.so",
+      "sha256": "24abb40e9b4302dc9806c959fe09808291327c04056b7ebc54051a2e1fa6ab9a"
+    },
+    "tp4_packed_moe.py": {
+      "source": "vllm/tp4_packed_moe.py",
+      "sha256": "6e685df8e9aa929e737a0f4604d2fc65c104f16eecd559bd8836cb3d29bf8945"
+    },
+    "model_executor/layers/quantization/mxfp4.py": {
+      "source": "vllm/model_executor/layers/quantization/mxfp4.py",
+      "sha256": "c3b70cbd9a5aa3c6ab7910e6382ca6b168eb600f74890ce9d928070489003f9b"
+    },
+    "model_executor/layers/fused_moe/dsv4_mxfp4_decode.py": {
+      "source": "vllm/model_executor/layers/fused_moe/dsv4_mxfp4_decode.py",
+      "sha256": "c462528f7b653290a39ac656220fc2c774cb674224ddcb45ea4408be16507839"
+    },
+    "model_executor/layers/fused_moe/experts/marlin_moe.py": {
+      "source": "vllm/model_executor/layers/fused_moe/experts/marlin_moe.py",
+      "sha256": "71eb63488c37a6c218911564eb7dc5aab94ce1988ad3bbcd2c3da32aa3dcc51a"
+    },
+    "model_executor/kernels/linear/mxfp8/dsv41_dense_mxfp8.py": {
+      "source": "vllm/model_executor/kernels/linear/mxfp8/dsv41_dense_mxfp8.py",
+      "sha256": "f774d3318c3e22f11f07ef5d39b4796718af69d0b5f18fff8404f9a6aaaebcda"
+    },
+    "model_executor/layers/quantization/utils/marlin_utils.py": {
+      "source": "vllm/model_executor/layers/quantization/utils/marlin_utils.py",
+      "sha256": "970a9a4d33acfdaffa11f8eb0670cc848e1d50dfa253de5bb0e7fd09664dcee5"
+    },
+    "tp4_dense8.py": {
+      "source": "vllm/tp4_dense8.py",
+      "sha256": "7a7560e30168145094ab5c4d1dccc6d676867197e427ea7fca833965d434d5a4"
+    },
+    "_tp4_dense8.so": {
+      "source": ".build/dense8C/_dsv41_dense_mxfp8.so",
+      "sha256": "e2b341756d8ffce8bc805bb8c522d6decc2a5a293892c3f0eebd233b368a8029"
+    },
+    "_tp4_marlin8.so": {
+      "source": ".build/marl82/marlin_mxfp8.so",
+      "sha256": "e4ad6a5ac24fbc023a77a808b4e6a0f00ade4618d31da2f9f65acfdff5e531cb"
+    },
+    "model_executor/layers/quantization/utils/marlin_utils_fp8.py": {
+      "source": "vllm/model_executor/layers/quantization/utils/marlin_utils_fp8.py",
+      "sha256": "3067f9e342142bbca447867f669365b2a248d5f302fb385a55c60fbb86609db7"
+    },
+    "tokenizers/deepseek_v41.py": {
+      "source": "vllm/tokenizers/deepseek_v41.py",
+      "sha256": "623704e3fb0dbd824419da71842e5cad33d71f19fb198df8b869cad2f3bb350b"
+    },
+    "model_executor/layers/fused_moe/runner/moe_runner.py": {
+      "source": "vllm/model_executor/layers/fused_moe/runner/moe_runner.py",
+      "sha256": "b461e7d9892b4160fa3f1315039d4f55ba6087068c41e4aa3bd3613287355cab"
+    },
+    "model_executor/layers/fused_moe/runner/shared_experts.py": {
+      "source": "vllm/model_executor/layers/fused_moe/runner/shared_experts.py",
+      "sha256": "56bcb7388fe5d440a1a9c9eb7d0accf0f174db3b5d54b7036cdfb29e37dfaf40"
+    },
+    "models/deepseek_v41/nvidia/model.py": {
+      "source": "vllm/models/deepseek_v41/nvidia/model.py",
+      "sha256": "d943982162589e1f743ecfa64a234ddb2e270e8ff2b275bab58050af900d2e03"
+    },
+    "models/deepseek_v41/nvidia/specialized_decode/ampere/pcie_dma_ring.py": {
+      "source": "vllm/models/deepseek_v41/nvidia/specialized_decode/ampere/pcie_dma_ring.py",
+      "sha256": "af09d23d72733cf78f482e8c9ba2ca09b42908e58e6a3b7c2d296f4c4da8f1fb"
+    },
+    "_dsv41_pcie_dma_C.so": {
+      "source": ".build/dmaCE2/_dsv41_pcie_dma_C.so",
+      "sha256": "f7acccfb8d0923beb711c0d2c405670ac253bb0ac061bec8857c0eaffd997080"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+ARG BASE=ghcr.io/canoziia/vllm-sm80@sha256:048c1bfe5d8264a5c85e94e5b5699dff498290ca4803154804c2a58cfc65e714
+FROM ${BASE}
+LABEL org.opencontainers.image.source="https://github.com/sczhengyabin/vllm-ds41-tp4" \
+      org.opencontainers.image.title="vllm-ds41-tp4" \
+      org.opencontainers.image.description="DSpark TP4 for DeepSeek V4.1 Flash on two SM80 NVLink pairs" \
+      org.opencontainers.image.version="n1"
+ENV VLLM_DSV41_OPT_PROFILE=auto \
+    VLLM_DSV41_AMPERE_AR_HDB=1 \
+    VLLM_DSV41_AMPERE_AR_HDB_MIN_ROWS=1 \
+    VLLM_DSV41_AMPERE_AR_RING_MIN_ROWS=65 \
+    VLLM_DSV41_AMPERE_AR_PREFILL_RING_MIN_ROWS=65 \
+    VLLM_DSV41_AMPERE_AR_DECODE_RING_MIN_ROWS=193 \
+    VLLM_DSV41_AMPERE_AR_MIXED_RING_MIN_ROWS=65 \
+    VLLM_DSV41_EP_DMA_BIDIR=0 \
+    NCCL_P2P_LEVEL=SYS \
+    VLLM_DSV41_AMPERE_AG_MAX_BYTES=524288 \
+    VLLM_DSV41_AMPERE_COLUMN_GATHER_MAX_ROW_BYTES=64640 \
+    VLLM_DSV41_AMPERE_AG_MAX_ROWS=8 \
+    VLLM_DSV41_NV4_AG_TILES=2 \
+    VLLM_DSV41_NV4_AG_RAW=1
+COPY --link --chown=0:0 .build/runtime/ /usr/local/lib/python3.14/dist-packages/vllm/

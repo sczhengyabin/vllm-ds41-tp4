@@ -1,144 +1,70 @@
-# vllm-sm80
+# vllm-ds41-tp4
 
-**High-throughput open-source DeepSeek-V4.1-Flash inference stack on NVIDIA SM80 — 278–719 tok/s single-stream, up to 2.0–4.3K tok/s (`c=32`), up to 12.9K tok/s prefill (`9.8K` at `1M`), and `10M–15M` active KV tokens on 4× 80G TP4 via Sparse Host KV Offload — built directly on official `vllm-project/vllm`, `LMCache`, and `vllm-router`.**
+针对 **4 张 A100 PCIe 80 GB、两对 NV4 直连** 的 DeepSeek V4.1 Flash 单用户推理优化。基于 [canoziia/vllm-sm80](https://github.com/canoziia/vllm-sm80)，保留 TP4、DSpark 自适应验证、Engram CPU 卸载和 LMCache。默认思考模式下，同机对话与代码生成从 **232.90 提升到 273.52 token/s（+17.44%）**。
 
-## Prebuilt Images (GHCR)
+[镜像与版本](https://github.com/sczhengyabin/vllm-ds41-tp4/pkgs/container/vllm-ds41-tp4) · [同配置 Compose](models/deepseek-v4.1-flash/tp4-n/compose.yml) · [源码、测试和构建](models/deepseek-v4.1-flash/tp4-n/) · [原项目说明](README.upstream.md)
 
-One unified SM80 vLLM image serves all DeepSeek parallelism splits (auto-selecting the optimal profile via `VLLM_DSV41_OPT_PROFILE=auto` and NVLink/PCIe topology detection) while leaving non-DeepSeek models on untouched official vLLM defaults:
+## 配置区别
 
-- **vLLM SM80**: `ghcr.io/canoziia/vllm-sm80:latest`
-- **Shared LMCache Server**: `ghcr.io/canoziia/vllm-sm80/lmcache-server:latest`
-- **PD Disaggregation Router**: `ghcr.io/canoziia/vllm-sm80/vllm-router:latest`
+对照原作者的无 NVLink、纯 PCIe 配置，本机有两对 NVLink 直连。上游软件本身也[支持 NVLink 和 PCIe 自动识别](models/deepseek-v4.1-flash/README.md)。本 fork 专门针对组内快、跨组慢的混合连接调整通信和计算分工。
 
-## Models
-
-### DeepSeek V4.1 Flash
-
-- **Sparse Host KV Offload (`10M–15M` Active KV on 4× 80G TP4)**: by offloading the 4 compressed global KV source layers (`720 B/tok`, 80.9% of context-scaling KV) to a single shared pinned `/dev/shm` pool while keeping Indexer K, SWA, and a 2-tier GPU Hot-Buffer on GPU, 4× 80G TP4 expands active KV capacity ~5× to **`~10M` tokens** (unified 4-GPU) and **`12.26M–15.92M` tokens** (`2P+4D` TP4 Decode).
-- **Users**: See [`models/deepseek-v4.1-flash/README.md`](models/deepseek-v4.1-flash/README.md) for all deployment modes (`6× 80G 2P+4D`, `4× 80G Pure TP4`, `6× 80G DP3×EP6`, `8× 80G 2P+6D`, `6× CMP 170HX PP6`), quickstart commands, and per-mode benchmarks (including Host KV Offload).
-- **Researchers & Developers**: See [`docs/BENCHMARKS.md`](models/deepseek-v4.1-flash/docs/BENCHMARKS.md) (full per-mode & per-`K` data), [`docs/HOST-KV-OFFLOAD.md`](models/deepseek-v4.1-flash/docs/HOST-KV-OFFLOAD.md) (`5×` Sparse Host KV Offload & zero-PCIe Host-SHM architecture), [`docs/KERNELS-AND-RUNTIME.md`](models/deepseek-v4.1-flash/docs/KERNELS-AND-RUNTIME.md) (7 SM80 native extensions, collectives & BIOS tuning), and [`docs/ADAPTIVE-SPECULATIVE-DECODING.md`](models/deepseek-v4.1-flash/docs/ADAPTIVE-SPECULATIVE-DECODING.md) (adaptive verification algorithm).
-
-#### Measured Pure TP4 Benchmarks (`4× 80G SM80 PCIe Gen4`, 250 W, `compose.yml` + LMCache)
-
-Pure `TP=4` (`EP=1`, `NI=576`, `E=384`, 100% load-balanced across all 384 experts with
-zero All-to-All), unmodified official MXFP4/FP8 weights, `nvfp4_ds_mla` KV cache
-(`2,014,502` GPU KV tokens = `1.92× 1M` + LMCache `8 GiB` L1 RAM / `500 GiB`
-NVMe L2), `VLLM_DSV41_OPT_PROFILE=auto` (`tp4_fused`), `enable_adaptive_verification=true`,
-`0` OOM across full 1M prefill and 32-concurrency stress.
-
-**Cold Prefill (`tok/s`, `c=1`, `cached_tokens=0`)**
-
-| Target Length | 64K | 128K | 256K | 512K | 1M |
-|---|---:|---:|---:|---:|---:|
-| **Prefill (`tok/s`)** | **12,911.9** | **12,803.8** | **12,417.1** | **11,555.2** | **9,842.6** |
-
-**Decode Throughput & Step Latency (`full_batch_tok_s` / `step_ms`, `max_tokens=500`)**
-
-| Concurrency `c` | `prose` | `code` | `counting` |
-|---:|---:|---:|---:|
-| **1** | **278.3** (`7.73 ms`, acc 2.15) | **621.9** (`8.88 ms`, acc 5.46) | **718.5** (`8.27 ms`, acc 5.88) |
-| **2** | **432.4** (`8.76 ms`, acc 1.89) | **936.8** (`11.89 ms`, acc 5.47) | **1,152.5** (`10.36 ms`, acc 5.88) |
-| **4** | **719.9** (`10.80 ms`, acc 1.95) | **1,403.9** (`15.66 ms`, acc 5.48) | **1,818.8** (`13.16 ms`, acc 5.88) |
-| **8** | **1,098.7** (`13.77 ms`, acc 1.88) | **2,141.1** (`20.62 ms`, acc 5.46) | **2,767.0** (`17.32 ms`, acc 5.88) |
-| **16** | **1,460.6** (`21.26 ms`, acc 1.94) | **2,858.0** (`30.44 ms`, acc 5.40) | **3,572.1** (`26.86 ms`, acc 5.88) |
-| **32** | **1,979.7** (`26.59 ms`, acc 1.65) | **3,624.4** (`47.96 ms`, acc 5.44) | **4,310.0** (`44.53 ms`, acc 5.88) |
-
-## Branch Architecture
-
-This repository uses a two-branch layout directly anchored to official
-`vllm-project/vllm`:
-
-- **`vllm` branch**: Single source of truth for the patched vLLM source tree
-  (official upstream snapshot followed by clean feature-scoped SM80 commits).
-- **`main` branch** (this branch): Pinned upstream manifests, Compose
-  deployments (Pure TP4, PD disaggregation, PP6), self-contained native
-  CUDA/C++ extensions, LMCache & Router patches, build/validation scripts,
-  offline tests, monitoring, and documentation.
-
-Exact upstream commits and Docker base image digests are pinned in
-[`manifests/vllm.env`](manifests/vllm.env),
-[`manifests/lmcache.env`](manifests/lmcache.env), and
-[`manifests/router.env`](manifests/router.env).
-
-## Repository Layout
+| 项目 | 上游纯 PCIe 场景 | 本仓库 N1 |
+| --- | --- | --- |
+| 卡间连接 | GPU 间通过 PCIe P2P 通信 | GPU 0 ↔ 3、1 ↔ 2 各一条 NV4 通路，跨组走 PCIe |
+| 卡序 | 不依赖 NVLink 配对 | 按 PCI 总线顺序编号，示例为 0,3,1,2 |
+| 模型 | [上游基准](models/deepseek-v4.1-flash/docs/BENCHMARKS.md)使用 Flash-1017 | Flash-1214，原始权重，1,048,576 上下文 |
+| 目标 | 覆盖多种并行方式和负载 | 单机 TP4、单用户对话和代码、每卡 200 W |
 
 ```text
-.
-├── .github/workflows/              # automated validation & GHCR/Docker Hub image builds
-├── manifests/                      # pinned upstream vLLM, LMCache & Router commits / base digests
-├── monitoring/                     # standalone Prometheus + Grafana stack
-├── patches/
-│   ├── lmcache/                    # official LMCache patch series (0001..0013, incl. Host-SHM KV group)
-│   └── router/                     # vLLM production-stack PD router patch series (0001..0006)
-├── scripts/
-│   ├── apply-lmcache-patches.sh
-│   ├── benchmark-vllm.mjs          # decode, prefill, prose, code, and counting benchmark client
-│   ├── run-standard-benchmark.sh   # reproducible 23-point README benchmark + Markdown summary
-│   ├── build-deepseek-v41-image.sh # builds the unified SM80 vLLM image from the `vllm` branch (+ LMCache)
-│   ├── build-lmcache-server-image.sh
-│   ├── build-router-image.sh       # builds the patched PD router image
-│   ├── ensure-lmcache-server-image.sh
-│   ├── test-lmcache-bounded-pd-groups.py
-│   ├── test-lmcache-patches.py
-│   ├── test-router-patches.py
-│   └── test-vllm-common-patches.py
-└── models/
-    └── deepseek-v4.1-flash/
-        ├── README.md               # DeepSeek V4.1 Flash overview, quickstart, and headline numbers
-        ├── compose.pd.yml          # recommended: 6x 80G PD disaggregation (2P YOCO + 4D Host KV Offload)
-        ├── .env.pd.example         # 2P+4D PD disaggregation environment template
-        ├── compose.yml             # 4x 80G SM80 Pure TP4 (TP=4, EP=1 + LMCache)
-        ├── .env.example            # Pure TP4 environment template
-        ├── compose.dp3-ep6.yml     # optional: 6x 80G high-concurrency TP2xDP3xEP6 (192 reqs)
-        ├── compose.pd-2p6d.yml     # optional: 8x 80G PD disaggregation (2P YOCO + 6D TP2xDP3xEP6)
-        ├── compose.pp6.yml         # optional: 6x CMP 170HX (PP=6 + LMCache + CPU Engram)
-        ├── native/                 # 7 self-contained SM80 CUDA/C++ extensions built from source
-        ├── scripts/                # DeepSeek-only utilities (e.g. prepare-engram-shm.py)
-        ├── tests/                  # offline unit & encoding test suites
-        └── docs/                   # researcher docs: BENCHMARKS, HOST-KV-OFFLOAD, KERNELS-AND-RUNTIME, ADAPTIVE-SPECULATIVE-DECODING
+逻辑 rank     0  === NV4 ===  1       2  === NV4 ===  3
+物理 GPU      0               3       1               2
+                 第一组      <-- PCIe -->      第二组
 ```
 
-## Monitoring
+先用 `nvidia-smi topo -m` 和 `nvidia-smi --query-gpu=index,pci.bus_id --format=csv` 核实连接。保证进程看到的第 1、2 张卡配成一对，第 3、4 张配成另一对，并支持跨组 P2P。卡号不同请调整 GPU_ORDER。纯 PCIe、四桥环形和五桥链式未在本版本验证。
 
-See [`monitoring/README.md`](monitoring/README.md). One standalone Prometheus +
-Grafana stack (`podman compose`, host network) scrapes `/metrics` from vLLM
-engines, LMCache servers, and optional GPU exporters listed in `.env`
-(`VLLM_METRICS_TARGETS=name=host:port,...`), provisioning a throughput overview
-and upstream vLLM dashboards with `server` / `role` / `instance` selectors.
-
-## Benchmark Client
-
-`scripts/benchmark-vllm.mjs` requires Node.js 18+ and has no npm dependencies.
-It supports `decode`, `prefill`, `prose`, `code`, and `counting` modes:
+## 直接拉取镜像
 
 ```bash
-# Reproducible 23-point benchmark matching the README tables above
-# (prefill 64K..1M + prose/code/counting c=1,2,4,8,16,32 at max_tokens=500):
-VLLM_API_KEY=... bash scripts/run-standard-benchmark.sh
-
-# Quick smoke subset (prefill 64K/128K + c=1,8,32):
-VLLM_API_KEY=... bash scripts/run-standard-benchmark.sh --quick
-
-# Single-mode usage:
-node scripts/benchmark-vllm.mjs --help
+docker pull ghcr.io/sczhengyabin/vllm-ds41-tp4:n1
 ```
 
-The client requires `VLLM_API_KEY`, assigns a unique `cache_salt` per request,
-rejects nonzero `cached_tokens`, uses server-reported usage counts, and records
-exact streamed `token_ids` when available. Decode output reports both token/s
-and speculative step/s.
+已把 24 个 Python 模块、11 个 SM80 原生库和通信参数打进镜像。已有同配置服务可只换推理镜像，保留权重、缓存和启动参数。先移除旧版 vLLM 补丁挂载及与[镜像默认值](models/deepseek-v4.1-flash/tp4-n/Dockerfile)冲突的环境变量，否则它们会覆盖镜像内的优化。镜像不含模型权重、API 密钥和 LMCache 服务端。
 
-## Upstream Sources
+新部署使用 Linux x86-64、NVIDIA Container Toolkit 和 Docker Compose。准备好模型目录，缓存盘预留空间，示例 LMCache 二级缓存上限为 500 GB。模型通过只读目录挂载，实例沿用本机已有的 GPU 功耗设置。
 
-This repository builds directly on official upstream releases with no third-party
-vLLM fork in the chain:
+```bash
+mkdir -p ds41/cache/{vllm/tmp,triton,lmcache}
+cd ds41
+curl -fL https://raw.githubusercontent.com/sczhengyabin/vllm-ds41-tp4/n1/models/deepseek-v4.1-flash/tp4-n/compose.yml -o compose.yml
+export MODEL_ROOT=/path/to/models
+export GPU_ORDER=0,3,1,2
+export VLLM_API_KEY="$(openssl rand -hex 32)"
+test -f "$MODEL_ROOT/deepseek-ai/DeepSeek-V4.1-Flash-1214/config.json" && \
+  docker compose config --quiet && docker compose pull && docker compose up -d
+docker compose logs -f vllm
+```
 
-| Upstream | What we take from it | Where it is pinned |
-| --- | --- | --- |
-| [`vllm-project/vllm`](https://github.com/vllm-project/vllm) | Official vLLM engine & base image, maintained on our `vllm` branch as feature commits on top of upstream | [`manifests/vllm.env`](manifests/vllm.env) |
-| [`LMCache/LMCache`](https://github.com/LMCache/LMCache) | Official LMCache v0.5.5 server/payload images plus [`patches/lmcache/`](patches/lmcache/README.md) (`0001..0013`) | [`manifests/lmcache.env`](manifests/lmcache.env) |
-| [`vllm-project/production-stack`](https://github.com/vllm-project/production-stack) | Official `vllm-router` (`vllm-stack-0.1.13`) plus [`patches/router/`](patches/router/README.md) (`0001..0006`) | [`manifests/router.env`](manifests/router.env) |
+示例默认只监听本机 8000 端口。请妥善保存密钥，后续执行 Compose 命令时沿用相同环境变量。服务就绪后用以下命令检查模型列表。模型别名为 `deepseek`。
 
-## License
+```bash
+curl -fsS -H "Authorization: Bearer $VLLM_API_KEY" http://127.0.0.1:8000/v1/models
+```
 
-Apache-2.0; see [`LICENSE`](LICENSE).
+## 改动与收益
+
+| 环节 | N1 的改动 |
+| --- | --- |
+| 四卡通信 | 小消息 AllReduce 从四轮缩短到三轮，组内交换、跨组交换半行、组内补全。按卡对重排 AllGather 的传输顺序。 |
+| 注意力投影 | 两张直连卡按列分担 Q/KV 投影，接收结果时合并 RMSNorm，减少重复计算。 |
+| 权重读取 | 针对单用户常见的 4 到 6 行验证，无损重排 FP4 专家和部分 MXFP8 权重，按激活专家数选择分块。 |
+| MoE 调度 | 路由分桶，提前执行共享专家和残差计算，减少等待。 |
+| 输入与长上下文 | 并行分词、Engram 分块 DMA、稀疏 MLA 减少重复计算、多行查询复用键页并稳定筛选索引。 |
+
+| 负载 | 同机优化前 | N1 | 提升 |
+| --- | ---: | ---: | ---: |
+| 对话 | 218.40 | 256.64 | +17.51% |
+| 代码 | 248.37 | 291.52 | +17.37% |
+| 综合 | 232.90 | 273.52 | +17.44% |
+
+单位为生成 token/s，计入思考 token。对照前后均用两对 NV4 和相同的 DSpark 策略，最多 5 个草稿 token。18 对短请求的输出和验证轮数一致，每轮验证从 9.364 ms 降至 7.975 ms。首包从 99.8 ms 增至 102.7 ms，计入首包后全程提速 16.36%。测试使用 N1 挂载版，发布镜像收录相同的 35 个文件。百分比仅反映同机软件优化，不能用来推算加装桥的收益或与原作者的不同测试直接比较。

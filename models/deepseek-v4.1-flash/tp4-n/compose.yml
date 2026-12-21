@@ -1,0 +1,153 @@
+services:
+  vllm:
+    image: ghcr.io/sczhengyabin/vllm-ds41-tp4:n1
+    restart: "unless-stopped"
+    stop_grace_period: 60s
+
+    runtime: nvidia
+    ipc: host
+    pid: host
+
+    depends_on:
+      lmcache:
+        condition: service_healthy
+
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["0", "1", "2", "3"]
+              capabilities: [gpu]
+
+    ports:
+      - "${BIND_IP:-127.0.0.1}:8000:8000"
+
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      nofile:
+        soft: 1048576
+        hard: 1048576
+
+    volumes:
+      - type: bind
+        source: ${MODEL_ROOT:?Set MODEL_ROOT}
+        target: /models
+        read_only: true
+      - type: bind
+        source: ./cache/vllm
+        target: /root/.cache
+      - type: bind
+        source: ./cache/triton
+        target: /root/.triton
+
+    environment:
+      CUDA_VISIBLE_DEVICES: "${GPU_ORDER:-0,3,1,2}"
+      VLLM_API_KEY: "${VLLM_API_KEY:?Set VLLM_API_KEY}"
+      HF_HUB_OFFLINE: "1"
+      PYTHONUNBUFFERED: "1"
+      CUDA_DEVICE_ORDER: PCI_BUS_ID
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+      VLLM_WORKER_MULTIPROC_METHOD: spawn
+      NCCL_IB_DISABLE: "1"
+      VLLM_SPARSE_INDEXER_MAX_LOGITS_MB: "64"
+      PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:False"
+      VLLM_DSV4_MXFP4_DECODE_MAX_TOKENS: "192"
+      TMPDIR: /root/.cache/tmp
+      CUDA_DISABLE_PERF_BOOST: "1"
+
+      INSTANTTENSOR_BACKEND: "BUFFERED"
+
+    security_opt:
+      - seccomp=unconfined
+
+    command:
+      - "/models/deepseek-ai/DeepSeek-V4.1-Flash-1214"
+      - --host=0.0.0.0
+      - --port=8000
+      - --sse-keep-alive-interval=15
+      - --served-model-name=deepseek
+      - --trust-remote-code
+      - --disable-custom-all-reduce
+      - --dtype=bfloat16
+      - --tensor-parallel-size=4
+      - --decode-context-parallel-size=1
+      - --pipeline-parallel-size=1
+      - --max-model-len=1048576
+      - --max-num-seqs=32
+      - --max-num-batched-tokens=3072
+      - --scheduling-policy=priority
+      - --long-prefill-token-threshold=1536
+      - --long-prefill-token-threshold-adaptive
+      - --kv-cache-dtype=auto
+      - --kv-cache-memory-bytes=2700000000
+      - --prefix-cache-retention-interval=1024
+      - '--kv-transfer-config={"kv_connector":"LMCacheMPConnector","kv_connector_module_path":"lmcache.integration.vllm.lmcache_mp_connector","kv_role":"kv_both","kv_connector_extra_config":{"lmcache.mp.host":"lmcache","lmcache.mp.port":5556,"lmcache.mp.mp_transfer_mode":"engine_driven"}}'
+      - '--compilation-config={"cudagraph_mode":"FULL_DECODE_ONLY","max_cudagraph_capture_size":192}'
+      - --enable-prefix-caching
+      - --enable-prompt-tokens-details
+      - '--engram-config={"cpu_offload":true}'
+      - '--speculative-config={"method":"dspark","num_speculative_tokens":5,"use_local_argmax_reduction":true,"enable_adaptive_verification":true,"adaptive_verification_decay":0.95}'
+      - --per-request-spec-decode-metrics=detailed
+      - --tokenizer-mode=deepseek_v41
+      - --enable-auto-tool-choice
+      - '--structured-outputs-config={"backend":"auto","disable_any_whitespace":false}'
+      - --tool-call-parser=deepseek_v41
+      - --reasoning-parser=deepseek_v41
+      - --disable-access-log-for-endpoints=/metrics,/health
+      - --load-format=instanttensor
+
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      interval: 30s
+      timeout: 10s
+      start_period: 20m
+      retries: 3
+
+  lmcache:
+    image: ghcr.io/canoziia/vllm-sm80/lmcache-server@sha256:8155190636ef37901185dae95c6a173ad5a17b9f4ec53cb6d94651bdbe0cc725
+    entrypoint: ["lmcache"]
+    restart: "unless-stopped"
+
+    ipc: host
+    pid: host
+
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+
+    environment:
+      PYTHONUNBUFFERED: "1"
+
+    volumes:
+      - type: bind
+        source: ./cache/lmcache
+        target: /lmcache-l2
+        bind:
+          create_host_path: false
+
+    command:
+      - server
+      - --host=0.0.0.0
+      - --port=5556
+      - --http-host=127.0.0.1
+      - --http-port=18556
+      - --chunk-size=1024
+      - --separate-object-groups
+      - --l1-size-gb=8
+      - --eviction-policy=LRU
+      - --max-workers=8
+      - '--l2-adapter={"type":"fs_native","base_path":"/lmcache-l2","num_workers":2,"use_odirect":false,"max_capacity_gb":500,"adopt_existing":true,"eviction":{"eviction_policy":"LRU"}}'
+      - --supported-transfer-mode=engine_driven
+      - --shm-name=lmcache_l1_pool_dsv41_nvl
+      - --no-l1-use-lazy
+
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:18556/status"]
+      interval: 10s
+      timeout: 5s
+      start_period: 2m
+      retries: 30
